@@ -30,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -62,9 +63,12 @@ fun AppTopBarScaffold(
     collapseEnabled: Boolean = true,
     topBarStartInset: Dp = 0.dp,
     topScrimEnabled: Boolean = true,
+    scrollBehavior: TopAppBarScrollBehavior? = null,
     content: @Composable androidx.compose.foundation.layout.BoxScope.(topPadding: androidx.compose.ui.unit.Dp, bottomPadding: androidx.compose.ui.unit.Dp) -> Unit,
 ) {
-    val scrollBehavior = if (collapseEnabled) {
+    val behavior = if (scrollBehavior != null) {
+        scrollBehavior
+    } else if (collapseEnabled) {
         TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     } else {
         TopAppBarDefaults.pinnedScrollBehavior()
@@ -79,7 +83,7 @@ fun AppTopBarScaffold(
     val glassBackdrop = rememberLayerBackdrop(onDraw = glassOnDraw)
     val pauseGlassRecording = LocalTopBarGlassPauseRecording.current
     Scaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        modifier = modifier.nestedScroll(behavior.nestedScrollConnection),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = containerColor,
         topBar = {
@@ -106,7 +110,7 @@ fun AppTopBarScaffold(
                             actions()
                         }
                     },
-                    scrollBehavior = scrollBehavior,
+                    scrollBehavior = behavior,
                 )
             }
         },

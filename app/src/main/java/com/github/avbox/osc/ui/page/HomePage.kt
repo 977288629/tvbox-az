@@ -15,6 +15,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -71,11 +72,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -191,8 +194,36 @@ fun HomePage(
     val refreshing by vm.refreshing.collectAsStateWithLifecycle()
     val sortLoadFailed by vm.sortLoadFailed.collectAsStateWithLifecycle()
     val homeLayout by HomeSettings.layoutFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(currentSource?.key) { com.github.avbox.osc.util.HomeImagePrefetch.reset() }
+    val homeTopBarScrollBehavior = if (homeLayout == HomeSettings.HomeLayout.Horizontal) {
+        TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    } else {
+        TopAppBarDefaults.pinnedScrollBehavior()
+    }
+    val homeTopBarState = homeTopBarScrollBehavior.state
+    val atListTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        }
+    }
+    LaunchedEffect(currentSource?.key) {
+        if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+            listState.scrollToItem(0, 0)
+        }
+        com.github.avbox.osc.util.HomeImagePrefetch.reset()
+    }
     LaunchedEffect(homeLayout) { vm.onLayoutChanged() }
+    LaunchedEffect(atListTop) {
+        if (!atListTop) return@LaunchedEffect
+        val from = homeTopBarState.heightOffset
+        if (from >= 0f) return@LaunchedEffect
+        animate(
+            initialValue = from,
+            targetValue = 0f,
+            animationSpec = tween(220, easing = FastOutSlowInEasing),
+        ) { value, _ ->
+            homeTopBarState.heightOffset = value
+        }
+    }
 
     // 首屏图片后台预热：数据就绪后先把前 N 张解码进缓存，避免滑动时集中解码卡顿
     LaunchedEffect(rec.videos, partitions) {
@@ -238,6 +269,7 @@ fun HomePage(
         topBarStartInset = navStart,
         topScrimEnabled = homeLayout != HomeSettings.HomeLayout.Horizontal,
         containerColor = backdropContainer,
+        scrollBehavior = homeTopBarScrollBehavior,
         titleContent = {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 Row(

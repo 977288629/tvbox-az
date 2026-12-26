@@ -6133,3 +6133,15 @@ echo-exo-selector: mime=video/avc preferSoft=false count=3 first=c2.qti.avc.deco
 - `HomePage.kt`、`HomeGridLayout.kt`：卡片入场去重 key 去掉 index（改为 `"${video.id}_${video.name}"`），分区去重重排不再重复闪入。
 
 **真机验证**（vivo V2318A，APK 16:40 安装，当前源=瓜子）：冷启动 HERO 占位帧与最终帧中 chips 行 y 坐标一致（约 945px），Hero 骨架→内容仅淡入替换、列表不再被顶下；抓帧可见卡片错落入场中间态（评分角标/卡片半透明淡入）；无崩溃、无 FATAL。
+
+## 首页切换站点源胶囊滚动后消失不恢复修复（2026-12-26）
+
+**现象**：首页（横向布局）向上滑动列表后，顶栏左侧「🐱 ⛅ 热播 ∨」切换站点源胶囊折叠消失；滚回列表顶部后顶栏不再出现，只有杀掉 App 重开才恢复。
+
+**根因**：`AppTopBarScaffold` 内部 `exitUntilCollapsedScrollBehavior()` 只在 `onPostScroll` 收到向下滚动余量时展开；`HomePage` 的 `LazyColumn` 外层包裹了 material3 `pullToRefresh`，列表位于顶部时下拉拖拽产生的余量被 pullToRefresh 的 nestedScroll 节点先行消费，顶栏 scrollBehavior 收不到 `available.y > 0`，折叠后永远无法自动展开。
+
+**改动**：
+- `ui/components/EdgeToEdgeTopBar.kt`：`AppTopBarScaffold` 新增可选参数 `scrollBehavior: TopAppBarScrollBehavior? = null`；传入时使用外部实例，否则按 `collapseEnabled` 沿用默认 `exitUntilCollapsedScrollBehavior()` / `pinnedScrollBehavior()`；`nestedScroll` 与 TopAppBar 的 `scrollBehavior` 统一使用解析后的 `behavior`。
+- `ui/page/HomePage.kt`：横向布局自建 `homeTopBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()`（非横向用 `pinnedScrollBehavior()`），传给 `AppTopBarScaffold(scrollBehavior = homeTopBarScrollBehavior)`；用 `derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }` 监听列表回到顶部，`LaunchedEffect(atListTop)` 中用 `animate(heightOffset, 0f, tween(220, FastOutSlowInEasing))` 把折叠的顶栏平滑展开；`LaunchedEffect(currentSource?.key)` 先 `listState.scrollToItem(0, 0)`，换源后回到顶部且顶栏恢复。
+
+**真机验证**（vivo V2318A，APK 17:02 构建、17:19 安装）：冷启首页顶栏胶囊可见；上滑 200px 顶栏折叠消失；下滑回顶顶栏胶囊重新出现；再次上滑（1150→400）顶栏折叠，连续下滑回顶后顶栏胶囊再次恢复，重复两轮均正常；crash 缓冲无 FATAL。
