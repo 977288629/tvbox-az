@@ -1,5 +1,6 @@
 package com.github.avbox.osc.ui
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import com.github.avbox.osc.ui.theme.enableTransparentEdgeToEdge
@@ -12,10 +13,17 @@ import com.github.avbox.osc.ui.page.MainScreen
 import com.github.avbox.osc.ui.theme.AVBoxTheme
 import com.github.avbox.osc.ui.theme.AppThemeState
 import com.github.avbox.osc.util.PermissionHelper
+import kotlinx.coroutines.flow.MutableStateFlow
 
 private const val PREWARM_ON_RESUME_DELAY_MS = 2000L
 
 class MainActivity : BaseActivity() {
+
+    companion object {
+        const val EXTRA_OPEN_HOME_TAB = "open_home_tab"
+    }
+
+    private val openHomeTabRequests = MutableStateFlow(0L)
 
     override fun enableSwipeBack(): Boolean = false
 
@@ -40,7 +48,20 @@ class MainActivity : BaseActivity() {
         PlaybackService.prewarm(this, PREWARM_ON_RESUME_DELAY_MS)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeOpenHomeTab(intent)
+    }
+
+    private fun consumeOpenHomeTab(intent: Intent?) {
+        if (intent == null || !intent.getBooleanExtra(EXTRA_OPEN_HOME_TAB, false)) return
+        intent.removeExtra(EXTRA_OPEN_HOME_TAB)
+        openHomeTabRequests.value = openHomeTabRequests.value + 1L
+    }
+
     override fun init() {
+        consumeOpenHomeTab(intent)
         RemoteHistoryBridge.install()
         enableTransparentEdgeToEdge()
         applyStatusBarAppearance()
@@ -50,7 +71,7 @@ class MainActivity : BaseActivity() {
         PermissionHelper.requestNotificationIfNeeded(this)
         findViewById<ComposeView>(R.id.compose_view).setContent {
             AVBoxTheme {
-                MainScreen()
+                MainScreen(openHomeTabRequests)
             }
         }
     }

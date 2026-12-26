@@ -85,6 +85,8 @@ import com.github.avbox.osc.boot.BootGuard
 import com.github.avbox.osc.util.HomeSettings
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 private enum class AppTab(@StringRes val labelRes: Int, @DrawableRes val icon: Int) {
@@ -95,14 +97,14 @@ private enum class AppTab(@StringRes val labelRes: Int, @DrawableRes val icon: I
 }
 
 @Composable
-fun MainScreen() {
+fun MainScreen(openHomeTabRequests: StateFlow<Long>? = null) {
     LaunchedEffect(Unit) { AppBootstrap.start() }
     val boot by AppBootstrap.state.collectAsState()
     LaunchedEffect(boot) {
         if (boot is AppBootstrap.Boot.Ready) com.github.avbox.osc.api.FollowUpdateChecker.onAppReady()
     }
     Box(modifier = Modifier.fillMaxSize()) {
-        MainContent()
+        MainContent(openHomeTabRequests)
         if (boot is AppBootstrap.Boot.Error) {
             BootErrorDialog((boot as AppBootstrap.Boot.Error).msg)
         }
@@ -132,10 +134,15 @@ private fun BootErrorDialog(msg: String) {
 }
 
 @Composable
-private fun MainContent() {
+private fun MainContent(openHomeTabRequests: StateFlow<Long>? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pagerState = rememberPagerState(pageCount = { AppTab.entries.size })
+    val fallbackHomeTabRequests = remember { MutableStateFlow(0L) }
+    val homeTabRequest by (openHomeTabRequests ?: fallbackHomeTabRequests).collectAsState()
+    LaunchedEffect(homeTabRequest) {
+        if (homeTabRequest > 0L) pagerState.scrollToPage(AppTab.HOME.ordinal)
+    }
     val homeViewModel: HomeViewModel = viewModel()
 
     LaunchedEffect(Unit) {

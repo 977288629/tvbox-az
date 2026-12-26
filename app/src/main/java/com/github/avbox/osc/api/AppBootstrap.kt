@@ -116,9 +116,9 @@ object AppBootstrap {
         }
     }
 
-    fun switchVodSubscription(url: String): Boolean {
+    fun switchVodSubscription(url: String, keepLineBinding: Boolean = false): Boolean {
         val followLive = ApiConfig.isLiveFollowVod()
-        if (ConfigRepository.switchVodSource(url)) {
+        if (ConfigRepository.switchVodSource(url, keepLineBinding)) {
             ApiConfig.get().invalidateLiveConfig()
             return followLive
         }

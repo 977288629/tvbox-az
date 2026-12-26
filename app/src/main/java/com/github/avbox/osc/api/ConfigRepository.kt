@@ -10,7 +10,7 @@ object ConfigRepository {
 
     fun liveUrl(): String = KV.get(KVKeys.LIVE_API_URL, "")
 
-    fun switchVodSource(url: String): Boolean {
+    fun switchVodSource(url: String, keepLineBinding: Boolean = false): Boolean {
         val followLive = ApiConfig.isLiveFollowVod()
         val oldApi = vodUrl()
         val oldFollowTarget = liveUrl().ifEmpty { oldApi }
@@ -20,7 +20,8 @@ object ConfigRepository {
             KV.put(KVKeys.LIVE_API_URL, "")
             if (url != oldFollowTarget) HistoryHelper.clearLiveApiLineList()
         }
-        if (!HistoryHelper.isApiLineHistory(url)) HistoryHelper.clearApiLineList()
+        val keepLine = keepLineBinding && HistoryHelper.isApiLineHistory(url)
+        if (!keepLine && oldApi != url) HistoryHelper.clearApiLineList()
         return oldApi == url
     }
 

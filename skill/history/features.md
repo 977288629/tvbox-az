@@ -6006,3 +6006,130 @@ echo-exo-selector: mime=video/avc preferSoft=false count=3 first=c2.qti.avc.deco
 **审查结论（10-22，收敛：0 阻断 / 0 高 / 0 中）**：F1 已接受 —— 回退刷新时 `PictureEffects.onPlayerReleased` 已把 `current` 置空，面板画质 tab 的 `unavailableReason` 会从真实原因退成 `None`（只少一条提示，重开面板恢复；彻底修需新增「只刷解码项」接口，跨 4 文件）；F3 既有 —— `videoDecodeKind` 无时序，复用内核起播时可携带上一部片的值，只导致少一次回退；F4 口味差异 —— 起播超时 / `ERROR_KIND_UNKNOWN` 在软解档同样会触发切档（`classifyError` 只把 IO/PARSING 归 NETWORK），与既有硬→软对称。
 
 **验证**：`assembleDebug` + `testDebugUnitTest` → `BUILD SUCCESSFUL`（36s），**1350 例 / 0 失败**（`PlayerHelperTest` 12/12）；已装 MuMu（`127.0.0.1:16384`）。**未真机**。**走查判据**：软解档播放失败时日志出现 `soft->hard decode` + toast「软解失败，已切换硬解重试」，面板开着时「解码方式」应立即变成「硬解码」，面板档位不落库、换线后恢复软解档；HDR 源或设备无硬解时应只见 `skip hard decode`（带 `kind=` / `candidate=`）而不重播。**未提交**。
+
+## Debug 包不做 debuggable：修复 Tg豆瓣源启动即 System.exit(0)（2026-12-26）
+
+**背景**：填入 `yoursmile66` 的 Tg豆瓣源（`XC.json` / `Yoursmile.jar`）后每次启动 1.5~2.5 秒闪退，logcat 无 FATAL EXCEPTION，只有 `System.exit called, status: 0`。
+
+**根因**：jar 的 `com.github.catvod.spider.merge.d0.i.run()` 先调 `BaseApi.isDebuggable(Init.context())`，为 true 即 `System.exit(0)`；其 native 实现走 `context.getPackageManager().getApplicationInfo(packageName, 0).flags & FLAG_DEBUGGABLE`，读的是系统侧包标记，进程内清 `ApplicationInfo.flags` 无效。
+
+**落地**：`app/build.gradle.kts` 的 `debug` 构建类型设 `isDebuggable = false`，新增构建字段 `AVBOX_DEV`（debug=true / release=false）；`BuildConfig.DEBUG` 的 16 处引用改为 `BuildConfig.AVBOX_DEV`（App.kt / AppLog.kt / Probe.kt / PlayerCache.kt / PythonLoader.kt），开发日志与 StrictMode 保持不变；移除无效的 `App.maskDebuggableFlag()`。
+
+**影响**：debug 包不带 DEBUGGABLE 标记，JDWP 调试器不可附加、`run-as` 不可用；日志仍经 `AVBOX_DEV` 输出。
+
+**验证**：`assembleDebug` BUILD SUCCESSFUL；真机 vivo V2318A 覆盖安装后 `dumpsys package` 的 pkgFlags 无 DEBUGGABLE；启动后进程持续存活，logcat 出现 `echo--sort-result: src=Tg豆瓣 hasClasses=true sortSize=8` 与各分类 `echo--list-result: src=Tg豆瓣 ...`，首页正常加载 Tg豆瓣内容，无 `System.exit`。
+
+## 多仓「切换仓库」入口改版：列表顶部显式卡片 + 导入多仓自动弹出仓库列表（2026-12-26）
+
+**背景**：用户导入「南方」多仓（`https://tv.1788.space/api.php`，128 条 `urls`）后反馈"没有看见哪里有切换订阅源"。
+
+**事实**：TVBox 多仓 = 索引 JSON（`{"urls":[{"name","url"}...]}`），每条 url 是一个单仓/多线路配置；App 识别后自动取第一个可用仓并把 `API_URL` 改写成该仓地址，原仓地址/列表存 `API_LINE_SOURCE` / `API_LINE_LIST`。旧入口是配置管理页顶栏右侧一枚「换仓」圆钮（`ic_switch_repo` 用的 `.tubiao/换仓.svg`，实为铅笔图标，和「编辑」一模一样），只在多仓生效时出现 ⇒ 根本认不出。
+
+**改动**：
+- 配置管理页：删顶栏「换仓」圆钮；点播/直播列表顶部加 `RepoSwitchCard`（`SettingsRow`，标题「切换仓库」，副标题「当前:<仓名> · 共 N 个」，点击开 sheet）；sheet 标题同步改「切换仓库」，选中态按 index 单条高亮（同 URL 多个仓名不再同时选中）。
+- `ConfigManageViewModel`：`switchToVod` 对非仓条目订阅切换记 `pendingDepotUrl`；`ApiLineSignal` 触发且 `isApiLineSourceOf(pending, activeUrl)` 成立时 `_repoPrompt` +1 → 页面 `LaunchedEffect(repoPrompt)` 自动弹仓库列表；`Boot.Ready` 时 `pendingDepotUrl == activeUrl` 则清 pending（单源不误弹）。正在使用的多仓订阅源再点早退，不再把已选仓重置回第一条。
+- `ConfigRepository.switchVodSource(url, keepLineBinding=false)` / `AppBootstrap.switchVodSubscription(url, keepLineBinding=false)`：只有仓列表点选（`requestSwitchRepoLine`）保留多仓绑定；切到其它订阅源无条件 `clearApiLineList()`（`oldApi == url` 除外）——修掉独立订阅地址恰好等于旧仓条目 URL（实测「嗷呜」=「南方」多仓「嗷呜|推荐」）时切过去仍冒「切换仓库」卡、两边都标「使用中」。
+- `HomeViewModel.switchSubscribe` 对正在使用的订阅源早退。
+- 修既有 bug：`RepoSwitchSheet` 的 `dismissAnimated`/`accepted` 挪进 `AVBoxBottomSheet` 的 content lambda（原来在函数体读 `LocalSheetDismiss`，拿到的是默认 no-op，点仓后 sheet 永远不关）。
+- 字符串：`config_switch_repo` → 切换仓库（Hant 切換倉庫，en Switch Repo），新增 `config_switch_repo_summary`（当前:%1$s · 共 %2$d 个）。
+- 文档：`skill/avbox-mobile-ui-spec.md` §4.7 换仓入口两行改写成「切换仓库入口」+ 新增「自动弹出」条目。
+
+**真机验证**（vivo V2318A）：配置管理页顶部出现「切换仓库」卡（当前:博客12580.wang(含采集源) · 共 128 个）；点开 sheet 仅一条 radio 选中；切到普通源「/哈基米.png」后卡片消失、南方/嗷呜都不再误标使用中；点「南方」卡后 sheet 自动弹出；`assembleDebug` BUILD SUCCESSFUL。
+
+## 订阅源卡片改版（对齐用户参考图一）+ 多仓「使用源」标签与居中「选择线路」面板（参考图二，2026-12-26）
+
+**需求**：用户给两张参考图 —— 图一订阅列表卡片（源名 + 等宽链接 + 深色圆形 ⋮ 按钮 + 开关；多仓那张卡在链接下方多「多仓」蓝标签 +「使用源:安亿|推荐」灰标签）；图二 = 点「使用源」标签弹出居中对话框「选择线路」（白底、居中标题、深灰圆角按钮竖排、当前项亮蓝加粗）。
+
+**改动**：
+- `ConfigManagePage.kt`：`SubscribeCard` 重写为 20dp 圆角卡片（去行首图标，源名 `titleLarge` 常规字重 + 等宽 url + 右侧 `SourceMoreButton`(36dp 圆底 ⋮ → `AVBoxOptionMenu` 编辑/删除) + `SourceSwitch`(自绘 52×30 胶囊开关)）；新增 `DepotTag` / `RepoUsageChip`（多仓生效的订阅卡显示，点开 `repoSheetOpen`）；`RepoSwitchSheet`(bottom sheet) → `RepoLineDialog`（`AVBoxDialog` 居中 + 顶部居中「选择线路」+ 满宽圆角按钮竖排，未选 `inverseSurface`、选中 `primary` 加粗）；列表顶部 `RepoSwitchCard` 只作兜底（多仓生效且订阅列表里没有那条仓订阅时才显示）。
+- `ConfigManageViewModel.kt`：新增 `deleteItem(value, mode)`（与 `deleteSelected` 共用 `deleteValues`），供 ⋮ 菜单删除单条。
+- `HistoryHelper.kt`：新增 `apiLineSource()` / `liveApiLineSource()`（读 `API_LINE_SOURCE` / `LIVE_API_LINE_SOURCE`）。
+- 字符串：新增 `config_repo_dialog_title`(选择线路/選擇線路/Select Line)、`config_depot_tag`(多仓/多倉/Multi-Repo)、`config_repo_using`(使用源:%1$s / 使用源：%1$s / Using: %1$s)，values / values-en / values-b+zh+Hant 三套。
+- 文档：`skill/avbox-mobile-ui-spec.md` §4.7 顶栏句改写 + 换仓章节改写为「订阅源卡片样式 / 多仓订阅卡 + 选择线路面板 / 自动弹出」三节。
+
+## 「选择线路」面板补搜索框与「关闭」按钮（2026-12-26）
+
+**需求**：用户反馈「选择线路」面板没有搜索、也没有关闭面板的入口。
+
+**改动**：
+- `ConfigManagePage.kt`：`RepoLineDialog` 标题下方新增 `RepoLineSearchField`（`BasicTextField`，`surfaceVariant` 底 8dp 圆角 44dp 高，占位「搜索线路名称或地址」，有输入时右侧出现 × 清空）；按 `apiLineName` / `apiLineUrl` 忽略大小写包含过滤，无匹配时居中显示「没有匹配的线路」；列表下方固定一颗同款灰底圆角「关闭」按钮（`dismissAnimated()` 关闭面板）；`RepoLineButton` 增加 `modifier` 参数。
+- 字符串：新增 `config_repo_search_hint` / `config_repo_search_empty` / `config_repo_close`（values / values-en / values-b+zh+Hant）。
+- 文档：`skill/avbox-mobile-ui-spec.md` §4.7「选择线路」面板条目补充搜索与关闭说明。
+
+**真机验证**（vivo V2318A）：配置管理页点多仓卡「使用源:安亿|推荐」→ 面板标题下出现搜索框（占位「搜索线路名称或地址」）、底部固定「关闭」按钮；输入 `q` 过滤出 Q频道 / QIST接口等命中项且右侧出现 × 清空；清空后输入 `zzzz` 显示「没有匹配的线路」；点「关闭」面板关闭、键盘收起、当前源不变；`assembleDebug` 通过。
+
+
+## 「选择线路」切换失败自动回退 + 首页 Boot 失败停转圈（2026-12-26）
+
+**背景**：用户反馈「在配置管理 → 使用源 → 选择线路面板里点线路，就跳到首页一直转圈加载不出来」。
+
+**排查**（vivo V2318A 真机，同路径各试 3 次：Q频道☞ly频道 / 白茶杯狐|推荐 / 安亿|推荐）：面板关闭后都停在 `ConfigManageActivity`、无自动跳转；`dumpsys activity exit-info com.github.avbox.osc` 自 14:06 安装后无进程退出/崩溃记录，即不存在「重启回首页」。可解释现象的两点：① 选到不可用线路（实测 Q频道内容接口失败）时，配置管理页没有任何失败提示、标签照样显示新线路；回到首页只看到「加载失败，请检查网络 重试」/`Boot.Loading` 时首页全屏转圈；② Boot 失败（`Boot.Error`）时 `HomeViewModel._pageLoading` 不会被置回 false，首页会一直停在猫头转圈。
+
+**改动**：
+- `ConfigManageViewModel.kt`：新增 `pendingLineSwitch`（记录「选择线路」面板切换的 前一条线路 → 目标线路）；`AppBootstrap.state` 收集里 `Ready` 清空 pending，`Error` 且当前 `API_URL` 仍是目标线路时 `fallbackFailedLineSwitch()` —— toast「线路加载失败，已切回：%1$s」并把 `_activeUrl` 与订阅源切回前一条线路（`AppBootstrap.switchVodSubscription(prev, keepLineBinding = true)`）。
+- `HomeViewModel.kt`：`AppBootstrap.state` 收集到 `Boot.Error` 时把 `_pageLoading` 置 false，避免首页长期转圈。
+- 字符串：新增 `toast_api_line_failed_fallback`（values / values-en / values-b+zh+Hant）。
+
+
+## 「选择线路」切换源被动态爬虫 jar 线程带崩导致回首页转圈 —— BootGuard 吞掉纯 spider 帧的非主线程崩溃（2026-12-26）
+
+**现象复核**：「配置管理 → 使用源 → 选择线路面板里点线路」后跳到首页一直转圈加载不出来。
+
+**真机日志根因**（vivo V2318A）：在「小虎斑261108|推荐」线路下，把线路切到「南风|推荐」（XC.json → 加载 `Yoursmile.jar`）后 `logcat -b crash` 出现
+`FATAL EXCEPTION: Thread-41 / NullPointerException JsonPrimitive.getAsString() ... com.github.catvod.spider.merge.T.r0.e ← r0.a ← X.f.run`，
+`dumpsys activity exit-info` 为 `reason=4 (APP CRASH(EXCEPTION))`：上一条线路动态 jar 的后台线程在新线路 `switch: clear jar` 后 NPE 抛到默认 UncaughtExceptionHandler → 整进程被杀 → 系统重启进程并回到 MainActivity 首页 → 新线路（南风）自身配置里有 goProxy 拉起（linker `unexpected e_type: 2` 刷屏）首屏要 ~12s，看起来就是「切线路 → 跳回首页一直转圈」。此前「首页加载失败（加载失败，请检查网络 + 重试）」是线路内容接口失败的另一种表现（博客12580/Q频道）。
+
+**改动**：
+- `boot/BootGuard.kt`：`install()` 的 `Thread.setDefaultUncaughtExceptionHandler` 开头新增 `isSwallowableSpiderCrash(thread, throwable)` 判断——非主线程、异常链栈帧全部落在 `com.github.catvod.spider.*`、不含 `com.github.avbox.osc.*` 宿主帧时，只打日志 `echo-boot-guard: swallow spider thread crash ...` 并直接返回（不写 crash marker、不杀进程）；其他崩溃仍按原逻辑写 marker 并交给系统默认处理器。
+- 配合上一轮 `ConfigManageViewModel.pendingLineSwitch/fallbackFailedLineSwitch`（Boot.Error 自动回退 + toast）与 `HomeViewModel` Boot.Error 停 `_pageLoading`。
+
+**真机验证**：重装后 配置管理 → 使用源 → 小虎斑（加载正常 sortSize=15）→ 使用源 → 南风|推荐：停留 `ConfigManageActivity`、进程 pid 不变、crash 缓冲为空、`sort-result sortSize=8`；再切回 嗷呜|推荐 → 返回 → 首页内容正常加载（热门电影等）。
+
+## 「选择线路」选中即跳首页 + 当前订阅源置顶（2026-12-26）
+
+**需求**：① 在多源卡「使用源」→「选择线路」面板点选线路后，直接跳到 App 首页（首页 tab）加载新源，不要停在配置管理页；② 打开面板时当前已选中的订阅源要一眼可见（置顶），不用从列表顶部往下翻。
+
+**改动**：
+- `ConfigManagePage.kt`：`ConfigManageScreen` 新增 `onRepoLinePicked` 回调；「选择线路」`onSelect` 里若未走 pendingSwitch（源被 BootGuard 禁用弹窗）分支则调用 `onRepoLinePicked()`。`RepoLineDialog` 把 `entries` 重排为「当前 activeUrl 那条置顶 + 其余保持原序」（`ordered`），搜索过滤基于重排后的列表；行高亮条件改为 `index == 0 && url == activeUrl`。
+- `ConfigManageActivity.kt`：新增 `openHomeTab()` —— 向 `MainActivity` 发 `FLAG_ACTIVITY_CLEAR_TOP or FLAG_ACTIVITY_SINGLE_TOP` intent（`EXTRA_OPEN_HOME_TAB=true`，跨 task 时追加 `NEW_TASK`）后 `finish()`。
+- `MainActivity.kt`：新增 `EXTRA_OPEN_HOME_TAB` 与私有 `openHomeTabRequests: MutableStateFlow<Long>`（不引全局单槽），`onNewIntent` 与 `init()` 消费该 extra 后自增计数；改传 `MainScreen(openHomeTabRequests)`。
+- `MainScreen.kt`：`MainScreen / MainContent` 接收可空 `StateFlow<Long>`，`LaunchedEffect(homeTabRequest)` 在 >0 时 `pagerState.scrollToPage(AppTab.HOME.ordinal)`。
+
+**真机验证**（vivo V2318A，新 APK 15:53）：配置管理 → 使用源:安亿|推荐 → 面板第一行即「安亿|推荐」（亮蓝加粗选中），搜索框输入 `easy` 仅剩「easy单仓|推荐」；点「嗷呜|推荐」→ 面板关闭、直接回到 MainActivity 首页 tab（pid 不变、crash 缓冲为空），日志 `echo-switch: request` / `echo-apiurl:http://www.嗷呜.cc/tv` / `echo--sort-loadHome … srcCount=88` / `echo--sort-result sortSize=7`，首页热门电影等正常显示。
+
+## 订阅源列表「两个源同时开启」修复 —— 多仓线路地址命中独立订阅行时的单激活规则（2026-12-26）
+
+**现象**：点播源列表里有两个开关同时亮着（用户截图：第 1 张「南方 / …/XC.json」与下方多仓卡「南方 tv.1788.space/api.php · 多仓 · 使用源:南风|推荐」都显示开启）。
+
+**根因**：当前线路「南风|推荐」的线路地址 `https://raw.githubusercontent.com/yoursmile66/TVBox/refs/heads/main/XC.json` 恰好也是订阅列表里一条独立订阅（南方）的 URL。配置页 `inUse` 判定为 `item.url == activeUrl || HistoryHelper.isApiLineSourceOf(item.url, activeUrl)`，于是独立订阅行按「url 等于当前地址」亮、多仓卡按「是当前线路所属多仓」亮，两条同时为真。
+
+**改动**：
+- `ConfigManagePage.kt`：把 `depotSourceUrl / depotRowListed / depotCardActive` 提前到 `ordered` 之前；新增 `isActiveItem(url)`：当「当前激活地址是多仓线路（`isApiLineUrl`）且该多仓卡在订阅列表里」时，仅多仓卡（`url == apiLineSource()`）为激活，其它同地址的独立订阅行不再点亮；否则回退为 `url == activeUrl`。`ordered` 排序、行内 `inUse`（开关）统一改用 `isActiveItem`。直播 tab 同步同一规则（`isLiveApiLineUrl` / `liveApiLineSource` / `!liveFollow`）。
+- `ConfigManageViewModel.kt`：`isInUse(url, vod)`（删除保护）改成同一「单激活」口径——多仓卡在列表且当前是多仓线路时只保护多仓卡，被遮蔽的同地址独立行允许删除；多仓卡不在列表时回退为 `url == 当前地址` 保护。
+
+**真机验证**（vivo V2318A，新 APK 16:10 安装，当前线路=南风|推荐）：点播 tab 首张即「南方 · 多仓 · 使用源:南风|推荐」且开关亮，其余（含底部「南方 …/XC.json」独立行）全部关闭；crash 缓冲仅南风 goProxy 的 linker `unexpected e_type: 2` 噪声，无应用崩溃。
+
+## 首页加载完成入场过渡动效（2026-12-26）
+
+**问题**：首页从整页 loader / 骨架屏切换到真实内容时为硬切换，内容瞬间完整出现，无过渡。
+
+**改动**：
+- `HomePage.kt`：新增 `HomePagePhase { Loading, Empty, Content }`，原 `when { pageLoading … sources.isEmpty() … else }` 改为 `AnimatedContent(targetState = homePhase)`：进入 `fadeIn(tween(320, delay = 30ms)) + scaleIn(initialScale = 0.975f, tween(420, FastOutSlowInEasing))`，退出 `fadeOut(tween(180))`（`togetherWith`）；`HomePullRefreshIndicator` 保持在 AnimatedContent 外。
+- `HomePage.kt`：`PartitionSection` 内 `when (state)` 同样包进 `AnimatedContent(targetState = state)`：进入 `fadeIn(tween(300, delay = 30ms)) + slideInVertically(tween(340, FastOutSlowInEasing)) { it / 16 }`，退出 `fadeOut(tween(160))`。
+- 新增 `@Composable internal fun Modifier.homeEntrance(play, index, key)`：`LaunchedEffect(key) { started = true }` 触发 `animateFloatAsState(tween(360, delay = min(index,8)*36, FastOutSlowInEasing))`，在 `graphicsLayer` 绘制阶段读进度做 alpha 0→1 + 上移 24dp + 缩放 0.965→1，不在每帧重组；每张卡首次出现才播放（`appearedCards` set 记录），仅前 N 张入场。
+- `HomePage.kt`：横向分区网格 `videos.chunked(2).forEachIndexed` 与 `LazyRow itemsIndexed` 的 `VodCard` 接 `homeEntrance`（上限 `HomeCardEntranceMax = 8`）。
+- `HomeGridLayout.kt`：纵向网格 `itemsIndexed` 的 `VodCard`（原未传 modifier）接 `Modifier.homeEntrance`，每个 tab 独立 `appearedCards`，上限 `HomeGridCardEntranceMax = 12`。
+
+**真机验证**（vivo V2318A，APK 16:27 安装）：冷启动到首页无崩溃、无 FATAL；配置管理 → 使用源 → 切换线路触发首页重载，抓帧命中过渡中间帧（旧内容淡出/loader 淡入、loader 猫头半透明叠加在新首页 Hero 之上），最终完整内容正常显示；crash 缓冲无应用崩溃。
+
+## 首页 Hero 延迟到达导致列表下跳（硬切）修复（2026-12-26）
+
+**现象**：首页冷启动/换源后，分类 chips 与影视列表先显示在顶部（无封面区），约一秒后 Hero 封面区出现，把 chips 和整个影视列表整体顶下去。
+
+**根因**：`HomeViewModel` 在 `sort` 返回但 `my0` 推荐视频为空时 `rec = Empty`，`pageLoading` 随即置 false 进入内容态；此时 Hero 的 `when` 走到 `else -> Spacer(topPad + 8.dp)` 只占几像素，分区仍在 `Loading` 骨架。随后首个分区 Ready，`fillRecFromPartition()` 把分区前几张填进 `rec`，Hero 位置从 ~0 变成 `heroSpotlightHeight`（约 400dp），瞬间把下面内容顶下去。另外入场去重标记 `cardKey` 含 index，`reconcilePartitionsWithHero` 过滤重复后下标位移会使卡片 key 变化、重复触发入场闪入。
+
+**改动**：
+- `HomePage.kt`：新增 `HomeHeroStage { Hero, Pending, Error, None }`；Hero item 内 `heroPending = rec.videos.isEmpty() && (rec.state == Loading || partitions.any { it.state == Loading })` 时走 `Pending`（与 Hero 等高的 `SkeletonBox` 占位，不再塌成小 Spacer）；整个 `when` 包进 `AnimatedContent(targetState = heroStage)`：进入 `fadeIn(tween(320, delay = 20ms)) + scaleIn(0.985f, tween(380, FastOutSlowInEasing))`，退出 `fadeOut(tween(160))`，默认 SizeTransform 处理骨架→收起的高度变化。
+- `HomePage.kt`、`HomeGridLayout.kt`：卡片入场去重 key 去掉 index（改为 `"${video.id}_${video.name}"`），分区去重重排不再重复闪入。
+
+**真机验证**（vivo V2318A，APK 16:40 安装，当前源=瓜子）：冷启动 HERO 占位帧与最终帧中 chips 行 y 坐标一致（约 945px），Hero 骨架→内容仅淡入替换、列表不再被顶下；抓帧可见卡片错落入场中间态（评分角标/卡片半透明淡入）；无崩溃、无 FATAL。

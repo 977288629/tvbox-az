@@ -50,12 +50,42 @@ object BootGuard {
     fun install() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            if (isSwallowableSpiderCrash(thread, throwable)) {
+                AppLog.i("echo-boot-guard: swallow spider thread crash " + throwable.javaClass.name
+                        + " thread=" + (if (thread != null) thread.name else ""))
+                return@setDefaultUncaughtExceptionHandler
+            }
             if (looksSourceRelatedSafely(throwable)) {
                 writeCrashMarker()
             } else {
                 AppLog.i("echo-boot-guard: crash unrelated to source, marker skipped")
             }
             if (previous != null) previous.uncaughtException(thread, throwable)
+        }
+    }
+
+    private fun isSwallowableSpiderCrash(thread: Thread?, throwable: Throwable?): Boolean {
+        if (throwable == null) return false
+        try {
+            if (thread != null && thread === Looper.getMainLooper().thread) return false
+            var spiderFrame = false
+            var hostFrame = false
+            val chain = ArrayList<Throwable>()
+            collectThrowables(throwable, chain)
+            for (item in chain) {
+                val frames = item.stackTrace
+                if (frames == null) continue
+                for (frame in frames) {
+                    if (frame == null) continue
+                    val className = frame.className
+                    if (className == null) continue
+                    if (className.startsWith("com.github.catvod.spider.")) spiderFrame = true
+                    if (className.startsWith("com.github.avbox.osc.")) hostFrame = true
+                }
+            }
+            return spiderFrame && !hostFrame
+        } catch (ignored: Throwable) {
+            return false
         }
     }
 

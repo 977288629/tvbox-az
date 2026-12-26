@@ -435,6 +435,14 @@
 
     <string name="config_no_source">Not configured</string>
     <string name="config_switch_repo">Switch Repo</string>
+    <string name="config_switch_repo_summary">Current: %1$s · %2$d total</string>
+    <string name="config_repo_dialog_title">Select Line</string>
+    <string name="config_depot_tag">Multi-Repo</string>
+    <string name="config_repo_using">Using: %1$s</string>
+    <string name="config_repo_search_hint">Search line name or URL</string>
+    <string name="config_repo_search_empty">No matching lines</string>
+    <string name="config_repo_close">Close</string>
+    <string name="toast_api_line_failed_fallback">Line failed to load, switched back to: %1$s</string>
     <string name="config_add_subscribe">Add Subscription</string>
     <string name="config_add_live_source">Add Live Source</string>
     <string name="config_edit_subscribe">Edit Subscription</string>

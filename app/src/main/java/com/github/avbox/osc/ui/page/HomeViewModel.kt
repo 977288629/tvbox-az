@@ -198,6 +198,8 @@ class HomeViewModel : ViewModel(), TmdbPosterCache {
                 if (it is AppBootstrap.Boot.Ready) {
                     configReloading = false
                     loadHome()
+                } else if (it is AppBootstrap.Boot.Error && _pageLoading.value) {
+                    _pageLoading.value = false
                 }
             }
         }
@@ -246,6 +248,8 @@ class HomeViewModel : ViewModel(), TmdbPosterCache {
     fun isSubscribeDisabled(item: SubscribeSource): Boolean = BootGuard.isDisabledSource(item.url)
 
     fun switchSubscribe(item: SubscribeSource) {
+        val active = KV.get(KVKeys.API_URL, "")
+        if (item.url == active || HistoryHelper.isApiLineSourceOf(item.url, active)) return
         AppBootstrap.switchVodSubscription(item.url)
     }
 

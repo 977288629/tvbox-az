@@ -97,7 +97,7 @@ class ConfigManageActivity : BaseActivity() {
         findViewById<ComposeView>(R.id.compose_view).setContent {
             AVBoxTheme {
                 SheetHostScaffold {
-                    ConfigManageScreen(onNavigateBack = { leavePage() })
+                    ConfigManageScreen(onNavigateBack = { leavePage() }, onRepoLinePicked = { openHomeTab() })
                 }
             }
         }
@@ -141,6 +141,15 @@ class ConfigManageActivity : BaseActivity() {
             null
         } ?: return false
         return tasks.none { it.taskInfo?.taskId == taskId }
+    }
+
+    private fun openHomeTab() {
+        val intent = Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(MainActivity.EXTRA_OPEN_HOME_TAB, true)
+        if (inForeignTask()) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
+        finish()
     }
 
     private fun leavePage() {

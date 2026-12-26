@@ -56,7 +56,7 @@ object PlayerCache {
         val start = SystemClock.elapsedRealtime()
         try {
             getSharedCache(context)
-            if (BuildConfig.DEBUG) {
+            if (BuildConfig.AVBOX_DEV) {
                 AppLog.i("echo-playercache-warmup dt=" + (SystemClock.elapsedRealtime() - start) + "ms")
             }
         } catch (th: Throwable) {

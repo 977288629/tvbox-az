@@ -434,7 +434,15 @@
     <string name="live_source_index_name">源%1$d</string>
 
     <string name="config_no_source">未設定</string>
-    <string name="config_switch_repo">換倉</string>
+    <string name="config_switch_repo">切換倉庫</string>
+    <string name="config_switch_repo_summary">目前：%1$s · 共 %2$d 個</string>
+    <string name="config_repo_dialog_title">選擇線路</string>
+    <string name="config_depot_tag">多倉</string>
+    <string name="config_repo_using">使用源：%1$s</string>
+    <string name="config_repo_search_hint">搜尋線路名稱或地址</string>
+    <string name="config_repo_search_empty">沒有符合的線路</string>
+    <string name="config_repo_close">關閉</string>
+    <string name="toast_api_line_failed_fallback">線路載入失敗，已切回：%1$s</string>
     <string name="config_add_subscribe">新增訂閱</string>
     <string name="config_add_live_source">新增直播源</string>
     <string name="config_edit_subscribe">編輯訂閱</string>

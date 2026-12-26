@@ -13,7 +13,7 @@ object Probe {
 
     @JvmStatic
     fun <T> step(label: String, block: () -> T): T {
-        if (!BuildConfig.DEBUG) return block()
+        if (!BuildConfig.AVBOX_DEV) return block()
         val startedAt = SystemClock.elapsedRealtime()
         val result = block()
         AppLog.i("echo-boot " + label + " dt=" + (SystemClock.elapsedRealtime() - startedAt) + "ms")
@@ -22,13 +22,13 @@ object Probe {
 
     @JvmStatic
     fun countKvCall() {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.AVBOX_DEV) return
         frameKvCalls.incrementAndGet()
     }
 
     @JvmStatic
     fun measure(owner: Any, label: String, block: () -> Unit) {
-        if (!BuildConfig.DEBUG) {
+        if (!BuildConfig.AVBOX_DEV) {
             block()
             return
         }
@@ -44,7 +44,7 @@ object Probe {
     }
 
     private inline fun <T> span(section: String, block: () -> T): T {
-        if (!BuildConfig.DEBUG) return block()
+        if (!BuildConfig.AVBOX_DEV) return block()
         Trace.beginSection(section)
         try {
             return block()

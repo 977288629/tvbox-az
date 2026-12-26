@@ -59,10 +59,13 @@ android {
     buildTypes {
         debug {
             isMinifyEnabled = false
+            isDebuggable = false
+            buildConfigField("boolean", "AVBOX_DEV", "true")
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            buildConfigField("boolean", "AVBOX_DEV", "false")
             signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "proguard-python.pro")
         }

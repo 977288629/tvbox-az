@@ -69,8 +69,8 @@ class PythonLoader {
     }
 
     private fun setSdk(context: Context) {
-        val logLevel = if (BuildConfig.DEBUG) PyLog.LEVEL_V else PyLog.LEVEL_RELEASE
-        val logFilter = if (BuildConfig.DEBUG) PyLog.FILTER_NW or PyLog.FILTER_LC else 0
+        val logLevel = if (BuildConfig.AVBOX_DEV) PyLog.LEVEL_V else PyLog.LEVEL_RELEASE
+        val logFilter = if (BuildConfig.AVBOX_DEV) PyLog.FILTER_NW or PyLog.FILTER_LC else 0
         PyLog.getInstance().setLogLevel(logLevel).setFilter(logFilter)
         PyLog.TagConstant.TAG_APP = "PythonLoader"
 

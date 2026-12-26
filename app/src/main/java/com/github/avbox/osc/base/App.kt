@@ -41,7 +41,7 @@ class App : Application() {
     private var bootLastMs = 0L
 
     private fun bootMark(step: String) {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.AVBOX_DEV) return
         val now = SystemClock.elapsedRealtime()
         AppLog.i("echo-boot $step dt=" + (now - bootLastMs) + "ms")
         bootLastMs = now
@@ -108,7 +108,7 @@ class App : Application() {
     }
 
     private fun installStrictMode() {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.AVBOX_DEV) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         StrictMode.setThreadPolicy(
             StrictMode.ThreadPolicy.Builder()

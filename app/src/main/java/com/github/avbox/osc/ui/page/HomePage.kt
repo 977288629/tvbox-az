@@ -9,12 +9,14 @@ package com.github.avbox.osc.ui.page
 import com.github.avbox.osc.api.SearchSourcesState
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -23,7 +25,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -92,6 +97,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -150,6 +156,12 @@ private val HomeSourceCapsuleMaxWidth = 240.dp
 private const val CapsuleLogoZoom = 1.5f
 
 private val HomeTopBarControlSpacing = 8.dp
+
+private enum class HomePagePhase { Loading, Empty, Content }
+
+private enum class HomeHeroStage { Hero, Pending, Error, None }
+
+private const val HomeCardEntranceMax = 8
 
 @Composable
 fun HomePage(
@@ -322,8 +334,27 @@ fun HomePage(
         if (heroBackdropEnabled && backdropPic.isNotEmpty()) {
             HomeHeroBackdrop(pic = backdropPic, scrimColor = backdropContainer)
         }
-        when {
-            pageLoading -> {
+        val homePhase = when {
+            pageLoading -> HomePagePhase.Loading
+            sources.isEmpty() -> HomePagePhase.Empty
+            else -> HomePagePhase.Content
+        }
+        AnimatedContent(
+            targetState = homePhase,
+            transitionSpec = {
+                val entering = fadeIn(
+                    tween(320, delayMillis = if (targetState == HomePagePhase.Content) 30 else 0),
+                ) + scaleIn(
+                    initialScale = if (targetState == HomePagePhase.Content) 0.975f else 1f,
+                    animationSpec = tween(420, easing = FastOutSlowInEasing),
+                )
+                entering togetherWith fadeOut(tween(180))
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "homePhase",
+        ) { phase ->
+        when (phase) {
+            HomePagePhase.Loading -> {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
@@ -331,7 +362,7 @@ fun HomePage(
                     AvBoxLoader(modifier = Modifier.size(160.dp))
                 }
             }
-            sources.isEmpty() -> {
+            HomePagePhase.Empty -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -357,7 +388,7 @@ fun HomePage(
                     }
                 }
             }
-            else -> {
+            HomePagePhase.Content -> {
             if (homeLayout == HomeSettings.HomeLayout.Vertical) {
                 ProvideTmdbPosterLookup(vm) {
                     HomeGridLayout(
@@ -386,45 +417,71 @@ fun HomePage(
                 ),
             ) {
                 item(key = "hero") {
-                    when {
-                        rec.state == HomeViewModel.PartitionState.Ready && rec.videos.isNotEmpty() -> {
-                            ProvideTmdbPosterLookup(vm) {
-                                HeroSpotlight(
-                                    videos = rec.videos.take(HomeViewModel.HERO_VIDEO_COUNT),
-                                    backdropColor = backdropContainer,
-                                    onBackdropSeed = { argb -> backdropSeed = argb },
-                                    onPosterPic = { pic -> backdropPic = pic },
-                                    onCardClick = { video -> handleCardClick(vm, video, context) },
-                                    fadeToBackdrop = heroBackdropEnabled,
-                                )
-                            }
-                        }
-                        rec.state == HomeViewModel.PartitionState.Loading -> {
-                            SkeletonBox(
-                                modifier = Modifier
-                                    .fillParentMaxWidth()
-                                    .height(heroSpotlightHeight(screenHeightDp)),
+                    val heroHeight = heroSpotlightHeight(screenHeightDp)
+                    val heroPending = rec.videos.isEmpty() && (
+                        rec.state == HomeViewModel.PartitionState.Loading ||
+                            partitions.any { it.state == HomeViewModel.PartitionState.Loading }
+                        )
+                    val heroStage = when {
+                        rec.state == HomeViewModel.PartitionState.Ready && rec.videos.isNotEmpty() ->
+                            HomeHeroStage.Hero
+                        rec.state == HomeViewModel.PartitionState.Error -> HomeHeroStage.Error
+                        heroPending -> HomeHeroStage.Pending
+                        else -> HomeHeroStage.None
+                    }
+                    AnimatedContent(
+                        targetState = heroStage,
+                        transitionSpec = {
+                            val entering = fadeIn(tween(320, delayMillis = 20)) + scaleIn(
+                                initialScale = 0.985f,
+                                animationSpec = tween(380, easing = FastOutSlowInEasing),
                             )
-                        }
-                        rec.state == HomeViewModel.PartitionState.Error -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillParentMaxWidth()
-                                    .height(heroSpotlightHeight(screenHeightDp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                LoadStateBox(
-                                    state = LoadState.Error(),
-                                    emptyText = "",
-                                    errorText = stringResource(R.string.home_load_timeout),
-                                    retryText = stringResource(R.string.common_retry),
-                                    onRetry = { vm.loadHome() },
+                            entering togetherWith fadeOut(tween(160))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.TopStart,
+                        label = "homeHero",
+                    ) { stage ->
+                        when (stage) {
+                            HomeHeroStage.Hero -> {
+                                ProvideTmdbPosterLookup(vm) {
+                                    HeroSpotlight(
+                                        videos = rec.videos.take(HomeViewModel.HERO_VIDEO_COUNT),
+                                        backdropColor = backdropContainer,
+                                        onBackdropSeed = { argb -> backdropSeed = argb },
+                                        onPosterPic = { pic -> backdropPic = pic },
+                                        onCardClick = { video -> handleCardClick(vm, video, context) },
+                                        fadeToBackdrop = heroBackdropEnabled,
+                                    )
+                                }
+                            }
+                            HomeHeroStage.Pending -> {
+                                SkeletonBox(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(heroHeight),
                                 )
                             }
-                        }
-                        else -> {
-                            Spacer(modifier = Modifier.height(topPad + 8.dp))
+                            HomeHeroStage.Error -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(heroHeight)
+                                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    LoadStateBox(
+                                        state = LoadState.Error(),
+                                        emptyText = "",
+                                        errorText = stringResource(R.string.home_load_timeout),
+                                        retryText = stringResource(R.string.common_retry),
+                                        onRetry = { vm.loadHome() },
+                                    )
+                                }
+                            }
+                            HomeHeroStage.None -> {
+                                Spacer(modifier = Modifier.height(topPad + 8.dp))
+                            }
                         }
                     }
                 }
@@ -531,6 +588,7 @@ fun HomePage(
                     }
                 }
             }
+        }
         }
         }
 
@@ -803,6 +861,31 @@ internal fun HomeLoadMoreFooter(
     }
 }
 
+@Composable
+internal fun Modifier.homeEntrance(play: Boolean, index: Int, key: Any?): Modifier {
+    if (!play) return this
+    var started by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(key) { started = true }
+    val progress = animateFloatAsState(
+        targetValue = if (started) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = 360,
+            delayMillis = (if (index > 8) 8 else index) * 36,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "homeEntrance",
+    )
+    val risePx = with(LocalDensity.current) { 24.dp.toPx() }
+    return graphicsLayer {
+        val p = progress.value
+        alpha = p
+        translationY = (1f - p) * risePx
+        val scale = 0.965f + 0.035f * p
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
 private fun handleCardClick(vm: HomeViewModel, video: Movie.Video, context: android.content.Context) {
     context.dispatchVodCardClick(video, onAction = { vm.handleAction(it) })
 }
@@ -823,6 +906,7 @@ private fun PartitionSection(
 ) {
     val cardStyle = UiSettingsState.config.vodCardStyle
     val itemWidth = if (cardStyle.isPortrait) cardWidth else 280.dp
+    val appearedCards = remember { mutableSetOf<String>() }
     Column(modifier = modifier.padding(vertical = 8.dp)) {
         Row(
             modifier = Modifier
@@ -837,7 +921,18 @@ private fun PartitionSection(
                 modifier = Modifier.weight(1f),
             )
         }
-        when (state) {
+        AnimatedContent(
+            targetState = state,
+            transitionSpec = {
+                val entering = fadeIn(
+                    tween(300, delayMillis = if (targetState == HomeViewModel.PartitionState.Ready) 30 else 0),
+                ) + slideInVertically(tween(340, easing = FastOutSlowInEasing)) { full -> full / 16 }
+                entering togetherWith fadeOut(tween(160))
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = "homeSection",
+        ) { sectionState ->
+        when (sectionState) {
             HomeViewModel.PartitionState.Idle -> Unit
 
             HomeViewModel.PartitionState.Loading -> {
@@ -890,14 +985,23 @@ private fun PartitionSection(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    videos.chunked(2).forEach { row ->
+                    videos.chunked(2).forEachIndexed { rowIndex, row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            row.forEach { video ->
+                            row.forEachIndexed { columnIndex, video ->
+                                val cardIndex = rowIndex * 2 + columnIndex
+                                val cardKey = "${video.id}_${video.name}"
+                                val play = if (cardIndex < HomeCardEntranceMax) {
+                                    remember(cardKey) { appearedCards.add(cardKey) }
+                                } else {
+                                    false
+                                }
                                 VodCard(
                                     video = video,
                                     onClick = { onCardClick(video) },
                                     onLongClick = { onCardLongClick(video) },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .homeEntrance(play, cardIndex, cardKey),
                                     style = cardStyle,
                                 )
                             }
@@ -919,11 +1023,19 @@ private fun PartitionSection(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 itemsIndexed(videos) { index, video ->
+                    val cardKey = "${video.id}_${video.name}"
+                    val play = if (index < HomeCardEntranceMax) {
+                        remember(cardKey) { appearedCards.add(cardKey) }
+                    } else {
+                        false
+                    }
                     VodCard(
                         video = video,
                         onClick = { onCardClick(video) },
                         onLongClick = { onCardLongClick(video) },
-                        modifier = Modifier.width(itemWidth),
+                        modifier = Modifier
+                            .width(itemWidth)
+                            .homeEntrance(play, index, cardKey),
                         style = cardStyle,
                     )
                 }
@@ -940,6 +1052,7 @@ private fun PartitionSection(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 
 data class SubscribeSource(val name: String, val url: String)
 
-data class PendingSwitch(val item: SubscribeSource, val vod: Boolean)
+data class PendingSwitch(val item: SubscribeSource, val vod: Boolean, val repoLine: Boolean = false)
 
 enum class ConfigMode { Vod, Tmdb, Live }
 
@@ -127,6 +127,10 @@ class ConfigManageViewModel(
     val pendingSwitch = _pendingSwitch.asStateFlow()
     private val _toastEvent = MutableStateFlow<String?>(null)
     val toastEvent = _toastEvent.asStateFlow()
+    private val _repoPrompt = MutableStateFlow(0)
+    val repoPrompt = _repoPrompt.asStateFlow()
+    private var pendingDepotUrl: String? = null
+    private var pendingLineSwitch: Pair<String, String>? = null
     private val tmdbState = MutableStateFlow(
         ConfigTmdbState(
             enabled = KV.get(KVKeys.TMDB_ENABLE, false),
@@ -141,11 +145,20 @@ class ConfigManageViewModel(
 
     init {
         viewModelScope.launch {
-            ApiLineSignal.version.collect { refreshActiveSnapshot() }
+            ApiLineSignal.version.collect {
+                refreshActiveSnapshot()
+                promptDepotRepoIfNeeded()
+            }
         }
         viewModelScope.launch {
             AppBootstrap.state.collect { boot ->
-                if (boot is AppBootstrap.Boot.Ready) refreshActiveSnapshot()
+                if (boot is AppBootstrap.Boot.Ready) {
+                    refreshActiveSnapshot()
+                    if (pendingDepotUrl == _activeUrl.value) pendingDepotUrl = null
+                    pendingLineSwitch = null
+                } else if (boot is AppBootstrap.Boot.Error) {
+                    fallbackFailedLineSwitch()
+                }
             }
         }
     }
@@ -291,6 +304,17 @@ class ConfigManageViewModel(
         _liveFollow.value = ApiConfig.isLiveFollowVod()
     }
 
+    private fun promptDepotRepoIfNeeded() {
+        val pending = pendingDepotUrl ?: return
+        val active = _activeUrl.value
+        if (HistoryHelper.isApiLineSourceOf(pending, active)) {
+            pendingDepotUrl = null
+            _repoPrompt.value = _repoPrompt.value + 1
+        } else if (active != pending && !HistoryHelper.isApiLineUrl(active)) {
+            pendingDepotUrl = null
+        }
+    }
+
     fun openEdit(target: SubscribeSource?) {
         _editTarget.value = target
     }
@@ -324,13 +348,27 @@ class ConfigManageViewModel(
         if (next.isEmpty()) _manageMode.value = false
     }
 
-    private fun isInUse(url: String, vod: Boolean): Boolean =
+    private fun isInUse(url: String, vod: Boolean): Boolean {
         if (vod) {
-            url == _activeUrl.value || HistoryHelper.isApiLineSourceOf(url, _activeUrl.value)
-        } else {
-            (!_liveFollow.value && url == _liveActiveUrl.value) ||
-                (!_liveFollow.value && HistoryHelper.isLiveApiLineSourceOf(url, _liveActiveUrl.value))
+            val active = _activeUrl.value
+            if (HistoryHelper.isApiLineUrl(active)) {
+                val depot = HistoryHelper.apiLineSource()
+                if (depot.isNotEmpty() && _vodItems.value.any { parseSubscribe(it).url == depot }) {
+                    return url == depot
+                }
+            }
+            return url == active
         }
+        if (_liveFollow.value) return false
+        val active = _liveActiveUrl.value
+        if (HistoryHelper.isLiveApiLineUrl(active)) {
+            val depot = HistoryHelper.liveApiLineSource()
+            if (depot.isNotEmpty() && _liveItems.value.any { parseSubscribe(it).url == depot }) {
+                return url == depot
+            }
+        }
+        return url == active
+    }
 
     private fun activeInEitherMode(url: String): Boolean {
         val vodApi = KV.get(KVKeys.API_URL, "")
@@ -348,9 +386,13 @@ class ConfigManageViewModel(
         (HistoryHelper.getApiLines().orEmpty() + HistoryHelper.liveApiLines().orEmpty())
             .any { HistoryHelper.apiLineUrl(it) == url }
 
-    private fun switchToVod(item: SubscribeSource) {
+    private fun switchToVod(item: SubscribeSource, repoLine: Boolean = false) {
         if (_activeUrl.value == item.url) return
-        val followLive = applyVodSource(item)
+        if (!repoLine && HistoryHelper.isApiLineSourceOf(item.url, _activeUrl.value)) return
+        if (!repoLine && !HistoryHelper.isApiLineUrl(item.url)) pendingDepotUrl = item.url
+        val prevUrl = _activeUrl.value
+        if (repoLine && prevUrl.isNotEmpty() && prevUrl != item.url) pendingLineSwitch = prevUrl to item.url
+        val followLive = applyVodSource(item, repoLine)
         _activeUrl.value = item.url
         if (followLive) {
             _liveActiveUrl.value = ""
@@ -366,10 +408,18 @@ class ConfigManageViewModel(
     }
 
     fun requestSwitch(item: SubscribeSource, vod: Boolean) {
+        dispatchSwitch(item, vod, false)
+    }
+
+    fun requestSwitchRepoLine(item: SubscribeSource) {
+        dispatchSwitch(item, true, true)
+    }
+
+    private fun dispatchSwitch(item: SubscribeSource, vod: Boolean, repoLine: Boolean) {
         if (item.url in _disabledUrls.value) {
-            _pendingSwitch.value = PendingSwitch(item, vod)
+            _pendingSwitch.value = PendingSwitch(item, vod, repoLine)
         } else if (vod) {
-            switchToVod(item)
+            switchToVod(item, repoLine)
         } else {
             switchToLive(item)
         }
@@ -380,7 +430,7 @@ class ConfigManageViewModel(
         _pendingSwitch.value = null
         BootGuard.enableSource(pending.item.url)
         _disabledUrls.value = _disabledUrls.value - pending.item.url
-        if (pending.vod) switchToVod(pending.item) else switchToLive(pending.item)
+        if (pending.vod) switchToVod(pending.item, pending.repoLine) else switchToLive(pending.item)
     }
 
     fun followLiveNow() {
@@ -391,10 +441,18 @@ class ConfigManageViewModel(
     }
 
     fun deleteSelected(mode: SubscribeMode) {
+        deleteValues(_selected.value, mode)
+    }
+
+    fun deleteItem(value: String, mode: SubscribeMode) {
+        deleteValues(setOf(value), mode)
+    }
+
+    private fun deleteValues(selection: Set<String>, mode: SubscribeMode) {
         val vod = mode == SubscribeMode.Vod
         val items = if (vod) _vodItems.value else _liveItems.value
-        val target = _selected.value.filterNot { isInUse(parseSubscribe(it).url, vod) }
-        if (target.size != _selected.value.size) {
+        val target = selection.filterNot { isInUse(parseSubscribe(it).url, vod) }
+        if (target.size != selection.size) {
             _toastEvent.value = str(R.string.toast_source_in_use)
         }
         val remaining = items.filterNot { it in target }
@@ -459,8 +517,22 @@ class ConfigManageViewModel(
         }
     }
 
-    private fun applyVodSource(item: SubscribeSource): Boolean =
-        AppBootstrap.switchVodSubscription(item.url)
+    private fun fallbackFailedLineSwitch() {
+        val pending = pendingLineSwitch ?: return
+        pendingLineSwitch = null
+        if (KV.get(KVKeys.API_URL, "") != pending.second) return
+        _toastEvent.value = str(R.string.toast_api_line_failed_fallback, lineNameOf(pending.first))
+        _activeUrl.value = pending.first
+        AppBootstrap.switchVodSubscription(pending.first, keepLineBinding = true)
+    }
+
+    private fun lineNameOf(url: String): String {
+        val entry = HistoryHelper.getApiLines().firstOrNull { HistoryHelper.apiLineUrl(it) == url }
+        return if (entry != null) HistoryHelper.apiLineName(entry) else url
+    }
+
+    private fun applyVodSource(item: SubscribeSource, repoLine: Boolean): Boolean =
+        AppBootstrap.switchVodSubscription(item.url, repoLine)
 
     private fun applyLiveSource(item: SubscribeSource) {
         ConfigRepository.switchLiveSource(item.url)

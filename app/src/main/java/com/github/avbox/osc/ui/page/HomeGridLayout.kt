@@ -91,6 +91,8 @@ private val HomeGridContentTopPadding = 16.dp
 
 private const val HomeGridSkeletonCount = 18
 
+private const val HomeGridCardEntranceMax = 12
+
 internal fun shouldPrefetchNextPage(
     lastVisibleIndex: Int,
     totalItemsCount: Int,
@@ -153,6 +155,7 @@ fun HomeGridLayout(
             val tabPartition = partitions.firstOrNull { it.sort.id == tabId }
             val tabSort = tabPartition?.sort ?: sorts.firstOrNull { it.id == tabId }
             val tabGridState = gridStates.getOrPut(tabId) { LazyGridState() }
+            val appearedCards = remember(tabId) { mutableSetOf<String>() }
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val gridColumns = WindowSize.gridColumns(
                 availableWidthDp = (maxWidth - 32.dp - navStart).value.toInt(),
@@ -233,11 +236,18 @@ fun HomeGridLayout(
                             videos,
                             key = { index, video -> "${index}_${video.id}_${video.name}" },
                             span = { _, _ -> if (cardStyle.isFullSpan) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                        ) { _, video ->
+                        ) { index, video ->
+                            val cardKey = "${video.id}_${video.name}"
+                            val play = if (index < HomeGridCardEntranceMax) {
+                                remember(cardKey) { appearedCards.add(cardKey) }
+                            } else {
+                                false
+                            }
                             VodCard(
                                 video = video,
                                 onClick = { onCardClick(video) },
                                 onLongClick = { onCardLongClick(video) },
+                                modifier = Modifier.homeEntrance(play, index, cardKey),
                                 style = cardStyle,
                             )
                         }

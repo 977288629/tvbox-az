@@ -97,6 +97,16 @@ object HistoryHelper {
     }
 
     @JvmStatic
+    fun apiLineSource(): String {
+        return KV.get(KVKeys.API_LINE_SOURCE, "")
+    }
+
+    @JvmStatic
+    fun liveApiLineSource(): String {
+        return KV.get(KVKeys.LIVE_API_LINE_SOURCE, "")
+    }
+
+    @JvmStatic
     fun isApiLineUrl(url: String?): Boolean {
         if (url == null || url.trim { it <= ' ' }.isEmpty()) return false
         val trimUrl = url.trim { it <= ' ' }
