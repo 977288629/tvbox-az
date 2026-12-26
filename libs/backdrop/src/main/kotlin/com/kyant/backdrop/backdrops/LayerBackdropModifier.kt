@@ -82,14 +82,17 @@ private class LayerBackdropNode(
         val layer = backdrop.graphicsLayer
         val bounds = recordBounds?.invoke(size)?.let { clipToSize(it, size) }
 
-        if (pauseRecording()) {
+        if (pauseRecording() && backdrop.hasRecorded) {
             if (bounds != null) layer.topLeft = bounds.first
+            backdrop.recordingPaused = true
             return
         }
+        backdrop.recordingPaused = false
 
         if (bounds == null) {
             layer.topLeft = IntOffset.Zero
             recordLayer(this@LayerBackdropNode, layer) { backdrop.onDraw(this@draw) }
+            backdrop.hasRecorded = true
             return
         }
 
@@ -99,6 +102,7 @@ private class LayerBackdropNode(
                 backdrop.onDraw(this@draw)
             }
         }
+        backdrop.hasRecorded = true
         layer.topLeft = offset
     }
 

@@ -130,7 +130,7 @@ class ConfigManageViewModel(
     private val _repoPrompt = MutableStateFlow(0)
     val repoPrompt = _repoPrompt.asStateFlow()
     private var pendingDepotUrl: String? = null
-    private var pendingLineSwitch: Pair<String, String>? = null
+    private var pendingVodSwitch: Pair<String, String>? = null
     private val tmdbState = MutableStateFlow(
         ConfigTmdbState(
             enabled = KV.get(KVKeys.TMDB_ENABLE, false),
@@ -155,9 +155,9 @@ class ConfigManageViewModel(
                 if (boot is AppBootstrap.Boot.Ready) {
                     refreshActiveSnapshot()
                     if (pendingDepotUrl == _activeUrl.value) pendingDepotUrl = null
-                    pendingLineSwitch = null
+                    pendingVodSwitch = null
                 } else if (boot is AppBootstrap.Boot.Error) {
-                    fallbackFailedLineSwitch()
+                    fallbackFailedVodSwitch()
                 }
             }
         }
@@ -391,7 +391,7 @@ class ConfigManageViewModel(
         if (!repoLine && HistoryHelper.isApiLineSourceOf(item.url, _activeUrl.value)) return
         if (!repoLine && !HistoryHelper.isApiLineUrl(item.url)) pendingDepotUrl = item.url
         val prevUrl = _activeUrl.value
-        if (repoLine && prevUrl.isNotEmpty() && prevUrl != item.url) pendingLineSwitch = prevUrl to item.url
+        if (prevUrl.isNotEmpty() && prevUrl != item.url) pendingVodSwitch = prevUrl to item.url
         val followLive = applyVodSource(item, repoLine)
         _activeUrl.value = item.url
         if (followLive) {
@@ -517,10 +517,11 @@ class ConfigManageViewModel(
         }
     }
 
-    private fun fallbackFailedLineSwitch() {
-        val pending = pendingLineSwitch ?: return
-        pendingLineSwitch = null
+    private fun fallbackFailedVodSwitch() {
+        val pending = pendingVodSwitch ?: return
+        pendingVodSwitch = null
         if (KV.get(KVKeys.API_URL, "") != pending.second) return
+        pendingDepotUrl = null
         _toastEvent.value = str(R.string.toast_api_line_failed_fallback, lineNameOf(pending.first))
         _activeUrl.value = pending.first
         AppBootstrap.switchVodSubscription(pending.first, keepLineBinding = true)
@@ -528,7 +529,10 @@ class ConfigManageViewModel(
 
     private fun lineNameOf(url: String): String {
         val entry = HistoryHelper.getApiLines().firstOrNull { HistoryHelper.apiLineUrl(it) == url }
-        return if (entry != null) HistoryHelper.apiLineName(entry) else url
+        if (entry != null) return HistoryHelper.apiLineName(entry)
+        val sub = loadSubscribes(SubscribeMode.Vod).map(::parseSubscribe).firstOrNull { it.url == url }
+        val name = sub?.name.orEmpty()
+        return name.ifEmpty { url }
     }
 
     private fun applyVodSource(item: SubscribeSource, repoLine: Boolean): Boolean =

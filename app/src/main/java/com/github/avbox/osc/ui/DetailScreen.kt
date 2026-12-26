@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -49,6 +50,9 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.github.avbox.osc.R
 import com.github.avbox.osc.player.state.PlayerUiState
 import com.github.avbox.osc.ui.player.CastSheet
+import com.github.avbox.osc.ui.components.GlassBackdropThrottle
+import com.github.avbox.osc.ui.components.GlassScrollGate
+import com.github.avbox.osc.ui.components.glassRedrawOnScrollEnd
 import com.github.avbox.osc.ui.components.HomeBackdrop
 import com.github.avbox.osc.ui.components.ImagePalette
 import com.github.avbox.osc.ui.components.LoadState
@@ -244,16 +248,19 @@ fun DetailScreen(activity: DetailActivity, vm: DetailViewModel) {
     }
 
     val pageBackdrop = rememberLayerBackdrop(onDraw = { drawContent() })
+    val pageGlassThrottle = remember { GlassBackdropThrottle() }
     MaterialTheme(colorScheme = colorScheme) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .nestedScroll(GlassScrollGate.connection)
+                .glassRedrawOnScrollEnd()
                 .onSizeChanged { slideWidthPx = it.width.toFloat() }
                 .background(MaterialTheme.colorScheme.surface),
         ) {
             if (flatHero) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
+                    Box(modifier = Modifier.fillMaxSize().layerBackdrop(pageBackdrop, pauseRecording = { pageGlassThrottle.shouldPause() })) {
                         val info = vm.vodInfo
                         if (info != null) {
                             DetailHeroPoster(

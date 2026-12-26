@@ -120,6 +120,7 @@ import com.github.avbox.osc.ui.ConfigManageActivity
 import com.github.avbox.osc.ui.SearchActivity
 import com.github.avbox.osc.ui.WindowSize
 import com.github.avbox.osc.ui.components.AVBoxBottomSheet
+import com.github.avbox.osc.ui.components.centerOnItem
 import com.github.avbox.osc.ui.components.AvBoxLoader
 import com.github.avbox.osc.ui.components.AVBoxOptionMenuAction
 import com.github.avbox.osc.ui.components.AppTopBarScaffold
@@ -651,9 +652,13 @@ fun HomePage(
             val filtered = remember(sources, query) { SiteSearch.filter(sources, query) }
             val subscribeOptions = remember(subscribes) { subscribes.map { it.name.ifEmpty { it.url } } }
             val listState = rememberLazyListState()
-            val selectedIndex = filtered.indexOfFirst { it.key == currentSource?.key }
-            LaunchedEffect(query.isEmpty()) {
-                if (query.isEmpty() && selectedIndex > 0) listState.scrollToItem(selectedIndex)
+            LaunchedEffect(query) {
+                if (query.isEmpty()) {
+                    val selectedIndex = filtered.indexOfFirst { it.key == currentSource?.key }
+                    if (selectedIndex >= 0) listState.centerOnItem(selectedIndex)
+                } else {
+                    listState.scrollToItem(0)
+                }
             }
             fun switchSubscribe(item: SubscribeSource) {
                 if (vm.isSubscribeDisabled(item)) {

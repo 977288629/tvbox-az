@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -256,6 +257,10 @@ fun FloatingNavBar(
             }
         }
 
+        val highlightActive by remember(dampedDragAnimation) {
+            derivedStateOf { dampedDragAnimation.pressProgress > 0f }
+        }
+
         val interactiveHighlight =
             if (isBlurEnabled &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -358,74 +363,76 @@ fun FloatingNavBar(
             },
         )
 
-        CompositionLocalProvider(
-            LocalNavTabScale provides {
-                if (isBlurEnabled) {
-                    lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
-                } else {
-                    1f
+        if (highlightActive) {
+            CompositionLocalProvider(
+                LocalNavTabScale provides {
+                    if (isBlurEnabled) {
+                        lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
+                    } else {
+                        1f
+                    }
                 }
-            }
-        ) {
-            NavContainer(
-                axis = axis,
-                modifier = Modifier
-                    .clearAndSetSemantics {}
-                    .alpha(0f)
-                    .layerBackdrop(tabsBackdrop)
-                    .graphicsLayer { setMainAxisTranslation(axis, panelOffset) }
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { ContinuousCapsule },
-                        effects = {
-                            if (isBlurEnabled) {
+            ) {
+                NavContainer(
+                    axis = axis,
+                    modifier = Modifier
+                        .clearAndSetSemantics {}
+                        .alpha(0f)
+                        .layerBackdrop(tabsBackdrop)
+                        .graphicsLayer { setMainAxisTranslation(axis, panelOffset) }
+                        .drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { ContinuousCapsule },
+                            effects = {
+                                if (isBlurEnabled) {
+                                    val progress = dampedDragAnimation.pressProgress
+                                    colorControls(
+                                        brightness = config.contentBrightness,
+                                        contrast = config.contentContrast,
+                                        saturation = config.contentSaturation,
+                                    )
+                                    blur(config.blurDp.dp.toPx())
+                                    lens(
+                                        config.distortionDp.dp.toPx() * progress,
+                                        config.distortionDp.dp.toPx() * progress
+                                    )
+                                }
+                            },
+                            highlight = {
                                 val progress = dampedDragAnimation.pressProgress
-                                colorControls(
-                                    brightness = config.contentBrightness,
-                                    contrast = config.contentContrast,
-                                    saturation = config.contentSaturation,
-                                )
-                                blur(config.blurDp.dp.toPx())
-                                lens(
-                                    config.distortionDp.dp.toPx() * progress,
-                                    config.distortionDp.dp.toPx() * progress
-                                )
-                            }
-                        },
-                        highlight = {
-                            val progress = dampedDragAnimation.pressProgress
-                            Highlight.Default.copy(alpha = if (isBlurEnabled) progress else 0f)
-                        },
-                        onDrawSurface = { drawRect(containerColor) }
-                    )
-                    .then(interactiveHighlight?.modifier ?: Modifier)
-                    .crossAxisSize(axis, 56.dp)
-                    .mainAxisStretch(axis)
-                    .mainAxisPadding(axis, 4.dp)
-                    .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
-                horizontalContent = {
-                    NavSlotsRow(
-                        tabs = tabs,
-                        actionItem = actionItem,
-                        actionSlot = actionSlot,
-                        selectedTabIndex = selectedTabIndex,
-                        onTabSelected = onTabSelected,
-                        onActionClick = onActionClick,
-                        interactive = interactive,
-                    )
-                },
-                verticalContent = {
-                    NavSlotsColumn(
-                        tabs = tabs,
-                        actionItem = actionItem,
-                        actionSlot = actionSlot,
-                        selectedTabIndex = selectedTabIndex,
-                        onTabSelected = onTabSelected,
-                        onActionClick = onActionClick,
-                        interactive = interactive,
-                    )
-                },
-            )
+                                Highlight.Default.copy(alpha = if (isBlurEnabled) progress else 0f)
+                            },
+                            onDrawSurface = { drawRect(containerColor) }
+                        )
+                        .then(interactiveHighlight?.modifier ?: Modifier)
+                        .crossAxisSize(axis, 56.dp)
+                        .mainAxisStretch(axis)
+                        .mainAxisPadding(axis, 4.dp)
+                        .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
+                    horizontalContent = {
+                        NavSlotsRow(
+                            tabs = tabs,
+                            actionItem = actionItem,
+                            actionSlot = actionSlot,
+                            selectedTabIndex = selectedTabIndex,
+                            onTabSelected = onTabSelected,
+                            onActionClick = onActionClick,
+                            interactive = interactive,
+                        )
+                    },
+                    verticalContent = {
+                        NavSlotsColumn(
+                            tabs = tabs,
+                            actionItem = actionItem,
+                            actionSlot = actionSlot,
+                            selectedTabIndex = selectedTabIndex,
+                            onTabSelected = onTabSelected,
+                            onActionClick = onActionClick,
+                            interactive = interactive,
+                        )
+                    },
+                )
+        }
         }
 
         if (slotStridePx > 0f) {
@@ -445,52 +452,64 @@ fun FloatingNavBar(
                 }
                 .then(interactiveHighlight?.gestureModifier ?: Modifier)
                 .then(dampedDragAnimation.modifier)
-                .drawBackdrop(
-                    backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
-                    shape = { ContinuousCapsule },
-                    effects = {
-                        if (isBlurEnabled) {
-                            val progress = dampedDragAnimation.pressProgress
-                            lens(10f.dp.toPx() * progress, 14f.dp.toPx() * progress, true)
-                        }
-                    },
-                    highlight = {
-                        val progress = dampedDragAnimation.pressProgress
-                        Highlight.Default.copy(alpha = if (isBlurEnabled) progress else 0f)
-                    },
-                    shadow = {
-                        val progress = dampedDragAnimation.pressProgress
-                        Shadow(alpha = if (isBlurEnabled) progress else 0f)
-                    },
-                    innerShadow = {
-                        val progress = dampedDragAnimation.pressProgress
-                        InnerShadow(
-                            radius = 8f.dp * progress,
-                            alpha = if (isBlurEnabled) progress else 0f
+                .then(
+                    if (highlightActive) {
+                        Modifier.drawBackdrop(
+                            backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
+                            shape = { ContinuousCapsule },
+                            effects = {
+                                if (isBlurEnabled) {
+                                    val progress = dampedDragAnimation.pressProgress
+                                    lens(10f.dp.toPx() * progress, 14f.dp.toPx() * progress, true)
+                                }
+                            },
+                            highlight = {
+                                val progress = dampedDragAnimation.pressProgress
+                                Highlight.Default.copy(alpha = if (isBlurEnabled) progress else 0f)
+                            },
+                            shadow = {
+                                val progress = dampedDragAnimation.pressProgress
+                                Shadow(alpha = if (isBlurEnabled) progress else 0f)
+                            },
+                            innerShadow = {
+                                val progress = dampedDragAnimation.pressProgress
+                                InnerShadow(
+                                    radius = 8f.dp * progress,
+                                    alpha = if (isBlurEnabled) progress else 0f
+                                )
+                            },
+                            layerBlock = {
+                                scaleX = dampedDragAnimation.scaleX
+                                scaleY = dampedDragAnimation.scaleY
+                                val velocity = dampedDragAnimation.velocity / 10f
+                                val stretch = 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                                val squash = 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                                if (isHorizontal) {
+                                    scaleX /= stretch
+                                    scaleY *= squash
+                                } else {
+                                    scaleY /= stretch
+                                    scaleX *= squash
+                                }
+                            },
+                            onDrawSurface = {
+                                val progress = if (isBlurEnabled) dampedDragAnimation.pressProgress else 0f
+                                drawRect(
+                                    if (isLightTheme) Color.Black.copy(0.1f)
+                                    else Color.White.copy(0.1f),
+                                    alpha = 1f - progress
+                                )
+                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                            }
                         )
-                    },
-                    layerBlock = {
-                        scaleX = dampedDragAnimation.scaleX
-                        scaleY = dampedDragAnimation.scaleY
-                        val velocity = dampedDragAnimation.velocity / 10f
-                        val stretch = 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                        val squash = 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                        if (isHorizontal) {
-                            scaleX /= stretch
-                            scaleY *= squash
-                        } else {
-                            scaleY /= stretch
-                            scaleX *= squash
-                        }
-                    },
-                    onDrawSurface = {
-                        val progress = if (isBlurEnabled) dampedDragAnimation.pressProgress else 0f
-                        drawRect(
-                            if (isLightTheme) Color.Black.copy(0.1f)
-                            else Color.White.copy(0.1f),
-                            alpha = 1f - progress
-                        )
-                        drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                    } else {
+                        Modifier
+                            .clip(ContinuousCapsule)
+                            .background(containerColor)
+                            .background(
+                                if (isLightTheme) Color.Black.copy(0.1f)
+                                else Color.White.copy(0.1f)
+                            )
                     }
                 )
                 .crossAxisSize(axis, 56.dp)

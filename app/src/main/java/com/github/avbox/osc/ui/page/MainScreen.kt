@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -68,6 +69,9 @@ import com.github.avbox.osc.R
 import com.github.avbox.osc.server.ControlManager
 import com.github.avbox.osc.ui.LivePlayActivity
 import com.github.avbox.osc.ui.components.AVBoxAlertDialog
+import com.github.avbox.osc.ui.components.GlassBackdropThrottle
+import com.github.avbox.osc.ui.components.GlassScrollGate
+import com.github.avbox.osc.ui.components.glassRedrawOnScrollEnd
 import com.github.avbox.osc.ui.components.LocalTopBarGlassPauseRecording
 import com.github.avbox.osc.ui.components.LocalSheetDismissThen
 import com.github.avbox.osc.ui.components.LocalSheetHost
@@ -103,7 +107,7 @@ fun MainScreen(openHomeTabRequests: StateFlow<Long>? = null) {
     LaunchedEffect(boot) {
         if (boot is AppBootstrap.Boot.Ready) com.github.avbox.osc.api.FollowUpdateChecker.onAppReady()
     }
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().nestedScroll(GlassScrollGate.connection).glassRedrawOnScrollEnd()) {
         MainContent(openHomeTabRequests)
         if (boot is AppBootstrap.Boot.Error) {
             BootErrorDialog((boot as AppBootstrap.Boot.Error).msg)
@@ -201,8 +205,9 @@ private fun MainContent(openHomeTabRequests: StateFlow<Long>? = null) {
             { drawRect(liquidBackdropBgColor); drawContent() }
         }
     val liquidBackdrop = rememberLayerBackdrop(onDraw = liquidBackdropOnDraw)
-    val pauseGlassRecording: () -> Boolean = remember(pagerState, sheetHost) {
-        { pagerState.isScrollInProgress || sheetHost.request != null }
+    val navGlassThrottle = remember { GlassBackdropThrottle() }
+    val pauseGlassRecording: () -> Boolean = remember(pagerState, sheetHost, navGlassThrottle) {
+        { navGlassThrottle.shouldPause() || pagerState.isScrollInProgress || sheetHost.request != null }
     }
     val pauseTopBarRecording: () -> Boolean = remember(pagerState) {
         { pagerState.isScrollInProgress }

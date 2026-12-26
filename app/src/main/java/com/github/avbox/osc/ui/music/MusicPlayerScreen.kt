@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -86,6 +87,9 @@ import coil3.compose.AsyncImage
 import com.github.avbox.osc.R
 import com.github.avbox.osc.ui.player.CastSheet
 import com.github.avbox.osc.ui.components.AVBoxBottomSheet
+import com.github.avbox.osc.ui.components.GlassBackdropThrottle
+import com.github.avbox.osc.ui.components.GlassScrollGate
+import com.github.avbox.osc.ui.components.glassRedrawOnScrollEnd
 import com.github.avbox.osc.ui.components.ImagePalette
 import com.github.avbox.osc.ui.components.LocalTopBarGlassBackdrop
 import com.github.avbox.osc.ui.components.PosterBackdrop
@@ -126,8 +130,9 @@ fun MusicPlayerScreen(
 
     MaterialTheme(colorScheme = colorScheme) {
         val backdrop = rememberLayerBackdrop(onDraw = { drawContent() })
-        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-            Box(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop)) {
+        val musicGlassThrottle = remember { GlassBackdropThrottle() }
+        Box(modifier = Modifier.fillMaxSize().nestedScroll(GlassScrollGate.connection).glassRedrawOnScrollEnd().background(MaterialTheme.colorScheme.surface)) {
+            Box(modifier = Modifier.fillMaxSize().layerBackdrop(backdrop, pauseRecording = { musicGlassThrottle.shouldPause() })) {
                 PosterBackdrop(state.artwork)
             }
 

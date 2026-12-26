@@ -185,6 +185,7 @@ private class DrawBackdropElement(
         node.onDrawBackdrop = onDrawBackdrop
         node.onDrawSurface = onDrawSurface
         node.onDrawFront = onDrawFront
+        node.cachedBackdropValid = false
         node.invalidateDrawCache()
     }
 
@@ -252,6 +253,7 @@ private class DrawBackdropNode(
 
     private var graphicsLayer: GraphicsLayer? = null
     private var appliedRenderEffect: RenderEffect? = null
+    internal var cachedBackdropValid: Boolean = false
 
     private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
         clip = true
@@ -322,7 +324,13 @@ private class DrawBackdropNode(
         }
 
         onDrawBehind?.invoke(this)
-        drawBackdropLayer()
+        val reuseBackdrop = cachedBackdropValid && (backdrop as? LayerBackdrop)?.recordingPaused == true
+        if (reuseBackdrop) {
+            graphicsLayer?.let { drawLayer(it) }
+        } else {
+            drawBackdropLayer()
+            cachedBackdropValid = true
+        }
         onDrawSurface?.invoke(this)
         drawContent()
         onDrawFront?.invoke(this)
@@ -338,6 +346,7 @@ private class DrawBackdropNode(
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        cachedBackdropValid = false
         if (coordinates.isAttached) {
             if (backdrop.isCoordinatesDependent) {
                 layoutCoordinates = coordinates
@@ -365,6 +374,7 @@ private class DrawBackdropNode(
     private fun updateEffects() {
         if (!isRenderEffectSupported()) return
 
+        cachedBackdropValid = false
         effectScope.apply(effects)
         val effect = effectScope.renderEffect
         if (appliedRenderEffect !== effect) {
@@ -383,6 +393,7 @@ private class DrawBackdropNode(
     }
 
     override fun onDetach() {
+        cachedBackdropValid = false
         val graphicsContext = requireGraphicsContext()
         graphicsLayer?.let { layer ->
             graphicsContext.releaseGraphicsLayer(layer)

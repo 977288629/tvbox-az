@@ -39,14 +39,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -103,6 +102,7 @@ import com.github.avbox.osc.ui.components.SettingsCardPosition
 import com.github.avbox.osc.ui.components.SettingsRow
 import com.github.avbox.osc.ui.components.SettingsSwitchRow
 import com.github.avbox.osc.ui.components.TopBarActionBox
+import com.github.avbox.osc.ui.components.centerOnItem
 import com.github.avbox.osc.ui.components.clearFocusOnDrag
 import com.github.avbox.osc.ui.components.glassSurface
 import com.github.avbox.osc.ui.theme.cardContainer
@@ -116,7 +116,7 @@ private fun badgeText(name: String, url: String, emptyText: String): String = wh
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ConfigManageScreen(onNavigateBack: () -> Unit, onRepoLinePicked: () -> Unit) {
+fun ConfigManageScreen(onNavigateBack: () -> Unit) {
     val context = LocalContext.current
     val vm: ConfigManageViewModel = viewModel(factory = ConfigManageViewModel.defaultFactory())
     var mode by rememberSaveable { mutableStateOf(ConfigMode.Vod) }
@@ -365,13 +365,19 @@ fun ConfigManageScreen(onNavigateBack: () -> Unit, onRepoLinePicked: () -> Unit)
                             !liveFollow && url == liveActiveUrl
                         }
                     }
-                    val ordered = remember(
-                        configItems, activeUrl, liveActiveUrl, liveFollow, vodMode, depotSourceUrl, depotCardActive,
-                    ) {
-                        configItems.sortedByDescending { isActiveItem(parseSubscribe(it).url) }
+                    val leadingCount = (if (!vodMode) 1 else 0) +
+                        (if (canSwitchRepo && !depotListed) 1 else 0)
+                    val activeConfigIndex = configItems.indexOfFirst { isActiveItem(parseSubscribe(it).url) }
+                    val listState = rememberLazyListState()
+                    var centeredActive by remember(m) { mutableStateOf(false) }
+                    LaunchedEffect(configItems, activeConfigIndex, leadingCount) {
+                        if (!centeredActive && activeConfigIndex >= 0) {
+                            listState.centerOnItem(leadingCount + activeConfigIndex)
+                            centeredActive = true
+                        }
                     }
                     LazyColumn(
-                        state = rememberLazyListState(),
+                        state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .clearFocusOnDrag(focusManager),
@@ -407,7 +413,7 @@ fun ConfigManageScreen(onNavigateBack: () -> Unit, onRepoLinePicked: () -> Unit)
                                 )
                             }
                         }
-                        items(ordered, key = { "${m.name}#$it" }) { value ->
+                        items(configItems, key = { "${m.name}#$it" }) { value ->
                             val item = parseSubscribe(value)
                             val inUse = isActiveItem(item.url)
                             val depot = if (vodMode) {
@@ -519,11 +525,7 @@ fun ConfigManageScreen(onNavigateBack: () -> Unit, onRepoLinePicked: () -> Unit)
                 )
                 val picked = SubscribeSource(name, url)
                 if (isVod) vm.requestSwitchRepoLine(picked) else vm.requestSwitch(picked, false)
-                if (vm.pendingSwitch.value != null) {
-                    repoSheetOpen = false
-                } else {
-                    onRepoLinePicked()
-                }
+                repoSheetOpen = false
             },
         )
     }
@@ -538,19 +540,20 @@ private fun RepoLineDialog(
 ) {
     var query by remember { mutableStateOf("") }
     val keyword = query.trim()
-    val ordered = remember(entries, activeUrl) {
-        val activeIndex = entries.indexOfFirst { HistoryHelper.apiLineUrl(it) == activeUrl }
-        if (activeIndex > 0) {
-            listOf(entries[activeIndex]) + entries.filterIndexed { index, _ -> index != activeIndex }
-        } else {
-            entries
-        }
-    }
-    val filtered = remember(ordered, keyword) {
-        ordered.filter { entry ->
+    val filtered = remember(entries, keyword) {
+        entries.filter { entry ->
             keyword.isEmpty() ||
                 HistoryHelper.apiLineName(entry).contains(keyword, ignoreCase = true) ||
                 HistoryHelper.apiLineUrl(entry).contains(keyword, ignoreCase = true)
+        }
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(filtered, keyword, activeUrl) {
+        if (keyword.isEmpty()) {
+            val activeIndex = filtered.indexOfFirst { HistoryHelper.apiLineUrl(it) == activeUrl }
+            if (activeIndex >= 0) listState.centerOnItem(activeIndex)
+        } else {
+            listState.scrollToItem(0)
         }
     }
     AVBoxDialog(
@@ -581,29 +584,32 @@ private fun RepoLineDialog(
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp),
             )
-            Column(
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
+                    .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
                     .padding(start = 10.dp, end = 10.dp, top = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (filtered.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.config_repo_search_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                    )
+                    item {
+                        Text(
+                            text = stringResource(R.string.config_repo_search_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                        )
+                    }
                 }
-                filtered.forEachIndexed { index, entry ->
+                itemsIndexed(filtered) { _, entry ->
                     val url = HistoryHelper.apiLineUrl(entry)
                     RepoLineButton(
                         name = HistoryHelper.apiLineName(entry),
-                        selected = index == 0 && url == activeUrl,
+                        selected = url == activeUrl,
                         onClick = {
                             if (!accepted) {
                                 accepted = true

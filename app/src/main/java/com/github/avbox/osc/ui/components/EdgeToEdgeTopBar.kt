@@ -82,8 +82,15 @@ fun AppTopBarScaffold(
     }
     val glassBackdrop = rememberLayerBackdrop(onDraw = glassOnDraw)
     val pauseGlassRecording = LocalTopBarGlassPauseRecording.current
+    val glassThrottle = remember { GlassBackdropThrottle() }
+    val pauseGlass: () -> Boolean = remember(glassThrottle, pauseGlassRecording) {
+        { glassThrottle.shouldPause() || pauseGlassRecording() }
+    }
     Scaffold(
-        modifier = modifier.nestedScroll(behavior.nestedScrollConnection),
+        modifier = modifier
+            .nestedScroll(behavior.nestedScrollConnection)
+            .nestedScroll(GlassScrollGate.connection)
+            .glassRedrawOnScrollEnd(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = containerColor,
         topBar = {
@@ -127,7 +134,7 @@ fun AppTopBarScaffold(
                     .fillMaxSize()
                     .then(
                         if (glassEnabled) {
-                            Modifier.layerBackdrop(glassBackdrop, glassBounds, pauseGlassRecording)
+                            Modifier.layerBackdrop(glassBackdrop, glassBounds, pauseGlass)
                         } else {
                             Modifier
                         }

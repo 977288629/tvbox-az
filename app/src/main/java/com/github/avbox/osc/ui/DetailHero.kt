@@ -85,6 +85,7 @@ import coil3.request.ImageRequest
 import com.github.avbox.osc.R
 import com.github.avbox.osc.ui.player.PLAYER_PRESS_SCALE
 import com.github.avbox.osc.ui.player.playerPressEffect
+import com.github.avbox.osc.ui.components.GlassBackdropThrottle
 import com.github.avbox.osc.ui.components.HeroImageSizes
 import com.github.avbox.osc.ui.components.ImagePalette
 import com.github.avbox.osc.ui.components.LocalTopBarGlassBackdrop
@@ -231,6 +232,7 @@ internal fun DetailHero(
     val vodUi by vm.vodUi.collectAsState()
     val episodeCount = vodUi?.info?.seriesMap?.get(vodUi?.info?.playFlag)?.size ?: 0
     val glassBackdrop = rememberLayerBackdrop(onDraw = { drawContent() })
+    val heroGlassThrottle = remember { GlassBackdropThrottle() }
     val circleColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = HeroCircleAlpha)
     val detail = rememberTmdbDetail(vm, title, altTitle, year)
     val ratingText = detail?.rating
@@ -342,7 +344,7 @@ internal fun DetailHero(
                         )
                     },
             ) {
-                Box(modifier = Modifier.fillMaxSize().layerBackdrop(glassBackdrop)) {
+                Box(modifier = Modifier.fillMaxSize().layerBackdrop(glassBackdrop, pauseRecording = { heroGlassThrottle.shouldPause() })) {
                     DetailHeroPoster(
                         vm = vm,
                         title = title,
